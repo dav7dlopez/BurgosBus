@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import { getNearbyStops } from "@/lib/burgos-provider";
 import { handleApiError } from "@/lib/http";
 
+export const preferredRegion = "cdg1";
+
 const DEFAULT_RADIUS_METERS = 1000;
 const MAX_RADIUS_METERS = 5000;
 

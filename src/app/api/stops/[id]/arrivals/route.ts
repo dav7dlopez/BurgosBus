@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import { getStopArrivals } from "@/lib/burgos-provider";
 import { handleApiError } from "@/lib/http";
 
+export const preferredRegion = "cdg1";
+
 export async function GET(
   _request: Request,
   context: { params: Promise<{ id: string }> },
