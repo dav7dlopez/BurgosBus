@@ -12,6 +12,9 @@ export async function GET(
     const data = await getVehiclesByLine(id);
     return NextResponse.json(data);
   } catch (error) {
-    return handleApiError(error);
+    return handleApiError(error, {
+      publicMessage: "No se pudieron cargar los vehículos de la línea.",
+      context: "line-vehicles",
+    });
   }
 }

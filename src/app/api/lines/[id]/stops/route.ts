@@ -12,6 +12,9 @@ export async function GET(
     const data = await getLineStops(id);
     return NextResponse.json(data);
   } catch (error) {
-    return handleApiError(error);
+    return handleApiError(error, {
+      publicMessage: "No se pudieron cargar las paradas de la línea.",
+      context: "line-stops",
+    });
   }
 }

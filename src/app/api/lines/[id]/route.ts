@@ -12,6 +12,9 @@ export async function GET(
     const line = await getLineDetail(id);
     return NextResponse.json(line);
   } catch (error) {
-    return handleApiError(error);
+    return handleApiError(error, {
+      publicMessage: "No se pudo cargar el detalle de la línea.",
+      context: "line-detail",
+    });
   }
 }

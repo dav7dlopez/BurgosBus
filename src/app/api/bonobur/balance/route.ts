@@ -3,6 +3,18 @@ import { NextResponse } from "next/server";
 const BONOBUR_UPSTREAM_BALANCE_URL =
   "https://bonobur.aytoburgos.es:8443/api/cargasaldo/comprobar";
 const BONOBUR_TIMEOUT_MS = 15000;
+const IP_WINDOW_MS = 60_000;
+const IP_MAX_REQUESTS = 10;
+const CARD_WINDOW_MS = 5 * 60_000;
+const CARD_MAX_REQUESTS = 8;
+
+type RateLimitBucket = {
+  hits: number;
+  resetAt: number;
+};
+
+const ipRateLimitBuckets = new Map<string, RateLimitBucket>();
+const cardRateLimitBuckets = new Map<string, RateLimitBucket>();
 
 type UpstreamBalancePayload = {
   respuesta?: unknown;
@@ -91,6 +103,64 @@ function getErrorDiagnostics(error: unknown) {
   };
 }
 
+function getClientIp(request: Request) {
+  const forwardedFor = request.headers.get("x-forwarded-for");
+  if (forwardedFor) {
+    return forwardedFor.split(",")[0]?.trim() || "unknown";
+  }
+
+  const realIp = request.headers.get("x-real-ip");
+  if (realIp) {
+    return realIp.trim();
+  }
+
+  return "unknown";
+}
+
+function consumeRateLimit(
+  buckets: Map<string, RateLimitBucket>,
+  key: string,
+  limit: number,
+  windowMs: number,
+) {
+  const now = Date.now();
+
+  for (const [bucketKey, bucket] of buckets) {
+    if (bucket.resetAt <= now) {
+      buckets.delete(bucketKey);
+    }
+  }
+
+  const currentBucket = buckets.get(key);
+  if (!currentBucket || currentBucket.resetAt <= now) {
+    const newBucket: RateLimitBucket = {
+      hits: 1,
+      resetAt: now + windowMs,
+    };
+    buckets.set(key, newBucket);
+    return {
+      allowed: true,
+      retryAfterSeconds: Math.ceil(windowMs / 1000),
+    };
+  }
+
+  if (currentBucket.hits >= limit) {
+    return {
+      allowed: false,
+      retryAfterSeconds: Math.max(
+        1,
+        Math.ceil((currentBucket.resetAt - now) / 1000),
+      ),
+    };
+  }
+
+  currentBucket.hits += 1;
+  return {
+    allowed: true,
+    retryAfterSeconds: Math.max(1, Math.ceil((currentBucket.resetAt - now) / 1000)),
+  };
+}
+
 export async function POST(request: Request) {
   const requestId = `bonobur-${Date.now().toString(36)}-${Math.random()
     .toString(36)
@@ -113,6 +183,7 @@ export async function POST(request: Request) {
 
   const numeroTarjeta = normalizeCardNumber(payload?.numeroTarjeta);
   const maskedCard = maskCardForLogs(numeroTarjeta);
+  const clientIp = getClientIp(request);
   if (!/^\d{10,13}$/.test(numeroTarjeta)) {
     return NextResponse.json(
       {
@@ -121,6 +192,50 @@ export async function POST(request: Request) {
         message: "Introduce un número de tarjeta válido (solo dígitos).",
       },
       { status: 400 },
+    );
+  }
+
+  const ipLimitResult = consumeRateLimit(
+    ipRateLimitBuckets,
+    clientIp,
+    IP_MAX_REQUESTS,
+    IP_WINDOW_MS,
+  );
+  if (!ipLimitResult.allowed) {
+    return NextResponse.json(
+      {
+        ok: false,
+        status: "technical_error",
+        message: "Demasiadas solicitudes. Intenta de nuevo en breve.",
+      },
+      {
+        status: 429,
+        headers: {
+          "Retry-After": String(ipLimitResult.retryAfterSeconds),
+        },
+      },
+    );
+  }
+
+  const cardLimitResult = consumeRateLimit(
+    cardRateLimitBuckets,
+    `${clientIp}:${numeroTarjeta}`,
+    CARD_MAX_REQUESTS,
+    CARD_WINDOW_MS,
+  );
+  if (!cardLimitResult.allowed) {
+    return NextResponse.json(
+      {
+        ok: false,
+        status: "technical_error",
+        message: "Demasiadas consultas para esta tarjeta. Intenta de nuevo en breve.",
+      },
+      {
+        status: 429,
+        headers: {
+          "Retry-After": String(cardLimitResult.retryAfterSeconds),
+        },
+      },
     );
   }
 

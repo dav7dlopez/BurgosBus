@@ -44,6 +44,7 @@ const NEARBY_STOP_RADIUS_METERS = 1000;
 const INITIAL_LINES_RETRY_ATTEMPTS = 3;
 const INITIAL_LINES_RETRY_DELAY_MS = 1400;
 const BONOBUR_CARD_STORAGE_KEY = "bus-burgos-bonobur-card";
+const BONOBUR_CARD_STORAGE_VERSION = 1;
 const BONOBUR_UPSTREAM_BALANCE_URL =
   "https://bonobur.aytoburgos.es:8443/api/cargasaldo/comprobar";
 
@@ -64,6 +65,78 @@ type BonoburBalanceFailure = {
 };
 
 type BonoburBalanceResponse = BonoburBalanceSuccess | BonoburBalanceFailure;
+
+function getBonoburStorageSeed() {
+  if (typeof window === "undefined") {
+    return "bus-burgos";
+  }
+
+  return `${window.location.origin}|bus-burgos|bonobur`;
+}
+
+function obfuscateBonoburCard(card: string) {
+  const seed = getBonoburStorageSeed();
+  const chars = [...card].map((char, index) =>
+    String.fromCharCode(char.charCodeAt(0) ^ seed.charCodeAt(index % seed.length)),
+  );
+  const binary = chars.join("");
+  const encoded =
+    typeof window !== "undefined"
+      ? window.btoa(binary)
+      : Buffer.from(binary, "binary").toString("base64");
+
+  return JSON.stringify({
+    v: BONOBUR_CARD_STORAGE_VERSION,
+    data: encoded,
+  });
+}
+
+function revealObfuscatedBonoburCard(value: string) {
+  const parsed = JSON.parse(value) as { v?: number; data?: unknown };
+  if (parsed.v !== BONOBUR_CARD_STORAGE_VERSION || typeof parsed.data !== "string") {
+    return "";
+  }
+
+  const seed = getBonoburStorageSeed();
+  const binary =
+    typeof window !== "undefined"
+      ? window.atob(parsed.data)
+      : Buffer.from(parsed.data, "base64").toString("binary");
+
+  const revealed = [...binary]
+    .map((char, index) =>
+      String.fromCharCode(char.charCodeAt(0) ^ seed.charCodeAt(index % seed.length)),
+    )
+    .join("");
+
+  return revealed;
+}
+
+function readStoredBonoburCard() {
+  if (typeof window === "undefined") {
+    return "";
+  }
+
+  const raw = window.localStorage.getItem(BONOBUR_CARD_STORAGE_KEY);
+  if (!raw) {
+    return "";
+  }
+
+  try {
+    return revealObfuscatedBonoburCard(raw);
+  } catch {
+    window.localStorage.removeItem(BONOBUR_CARD_STORAGE_KEY);
+    return "";
+  }
+}
+
+function writeStoredBonoburCard(card: string) {
+  if (typeof window === "undefined") {
+    return;
+  }
+
+  window.localStorage.setItem(BONOBUR_CARD_STORAGE_KEY, obfuscateBonoburCard(card));
+}
 
 type FavoriteStop = {
   id: string;
@@ -118,7 +191,11 @@ function getRouteRenderKey(route: LineDetail["routes"][number]) {
 
 function getLineOptionLabel(line: Line, isFavorite: boolean) {
   const statusLabel =
-    line.isActiveNow === false ? "[Sin servicio ahora]" : "[En servicio]";
+    line.isActiveNow === true
+      ? "[En servicio]"
+      : line.isActiveNow === false
+        ? "[Sin servicio ahora]"
+        : "[Estado no disponible]";
   const favoritePrefix = isFavorite ? "★ " : "";
 
   return `${favoritePrefix}${line.publicCode} ${line.displayName} · ${statusLabel}`;
@@ -674,7 +751,7 @@ export function TransitDashboard() {
       return;
     }
 
-    const storedCard = window.localStorage.getItem(BONOBUR_CARD_STORAGE_KEY);
+    const storedCard = readStoredBonoburCard();
     if (!storedCard) {
       return;
     }
@@ -1394,7 +1471,7 @@ export function TransitDashboard() {
   const visibleLines = useMemo(
     () =>
       showActiveLinesOnly
-        ? lines.filter((line) => line.isActiveNow)
+        ? lines.filter((line) => line.isActiveNow !== false)
         : lines,
     [lines, showActiveLinesOnly],
   );
@@ -1808,7 +1885,7 @@ export function TransitDashboard() {
         setSavedBonoburCard(normalizedCard);
         setBonoburRememberCard(true);
         if (typeof window !== "undefined") {
-          window.localStorage.setItem(BONOBUR_CARD_STORAGE_KEY, normalizedCard);
+          writeStoredBonoburCard(normalizedCard);
         }
         setBonoburEditingCard(false);
       } else {
@@ -1983,51 +2060,54 @@ export function TransitDashboard() {
             <h1>Autobuses Burgos</h1>
           </div>
 
-          <div className="theme-toggle" aria-label="Selector de tema">
-            <div className="topbar-theme-mode">
-              <div
-                className="theme-switch"
-                data-active-theme={theme}
-                role="group"
-                aria-label="Selector de tema visual"
-              >
-                <span className="theme-switch__thumb" aria-hidden="true" />
-                <button
-                  type="button"
-                  className={`theme-toggle__button theme-toggle__button--mode${
-                    theme === "light" ? " is-active" : ""
-                  }`}
-                  aria-label="Activar modo claro"
-                  title="Modo claro"
-                  onClick={() => setTheme("light")}
+          <div className="topbar-actions" aria-label="Controles de cabecera">
+            <div className="theme-toggle topbar-theme-shell" aria-label="Selector de tema">
+              <div className="topbar-theme-mode">
+                <div
+                  className="theme-switch"
+                  data-active-theme={theme}
+                  role="group"
+                  aria-label="Selector de tema visual"
                 >
-                  <IconSun
-                    size={15}
-                    strokeWidth={2}
-                    aria-hidden="true"
-                    focusable="false"
-                    className="theme-toggle__icon theme-toggle__icon--mode"
-                  />
-                </button>
-                <button
-                  type="button"
-                  className={`theme-toggle__button theme-toggle__button--mode${
-                    theme === "dark" ? " is-active" : ""
-                  }`}
-                  aria-label="Activar modo oscuro"
-                  title="Modo oscuro"
-                  onClick={() => setTheme("dark")}
-                >
-                  <IconMoon
-                    size={15}
-                    strokeWidth={2}
-                    aria-hidden="true"
-                    focusable="false"
-                    className="theme-toggle__icon theme-toggle__icon--mode"
-                  />
-                </button>
+                  <span className="theme-switch__thumb" aria-hidden="true" />
+                  <button
+                    type="button"
+                    className={`theme-toggle__button theme-toggle__button--mode${
+                      theme === "light" ? " is-active" : ""
+                    }`}
+                    aria-label="Activar modo claro"
+                    title="Modo claro"
+                    onClick={() => setTheme("light")}
+                  >
+                    <IconSun
+                      size={15}
+                      strokeWidth={2}
+                      aria-hidden="true"
+                      focusable="false"
+                      className="theme-toggle__icon theme-toggle__icon--mode"
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    className={`theme-toggle__button theme-toggle__button--mode${
+                      theme === "dark" ? " is-active" : ""
+                    }`}
+                    aria-label="Activar modo oscuro"
+                    title="Modo oscuro"
+                    onClick={() => setTheme("dark")}
+                  >
+                    <IconMoon
+                      size={15}
+                      strokeWidth={2}
+                      aria-hidden="true"
+                      focusable="false"
+                      className="theme-toggle__icon theme-toggle__icon--mode"
+                    />
+                  </button>
+                </div>
               </div>
-              <div className="bonobur-menu" ref={bonoburMenuRef}>
+            </div>
+            <div className="bonobur-menu topbar-bonobur" ref={bonoburMenuRef}>
                 <button
                   type="button"
                   className={`theme-toggle__button theme-toggle__button--bonobur${
@@ -2181,12 +2261,15 @@ export function TransitDashboard() {
                     </div>
                   </div>
                 ) : null}
-              </div>
             </div>
-            <div className="topbar-quick-actions">
+          </div>
+        </div>
+        <div className="topbar-quick-actions" role="group" aria-label="Acciones rápidas">
               <button
                 type="button"
-                className={`theme-toggle__button theme-toggle__button--gps${locationEnabled ? " is-active" : " is-off"}`}
+                className={`theme-toggle__button quick-action quick-action--gps theme-toggle__button--gps${
+                  locationEnabled ? " is-active" : " is-off"
+                }`}
                 aria-label={
                   locationEnabled ? "Desactivar ubicacion" : "Activar ubicacion"
                 }
@@ -2203,7 +2286,9 @@ export function TransitDashboard() {
               </button>
               <button
                 type="button"
-                className={`theme-toggle__button theme-toggle__button--nearby${nearbyModeEnabled ? " is-active" : ""}`}
+                className={`theme-toggle__button quick-action quick-action--nearby theme-toggle__button--nearby${
+                  nearbyModeEnabled ? " is-active" : ""
+                }`}
                 aria-label={
                   nearbyModeEnabled
                     ? "Ocultar paradas cercanas"
@@ -2231,7 +2316,7 @@ export function TransitDashboard() {
               </button>
               <button
                 type="button"
-                className={`theme-toggle__button theme-toggle__button--favorites${
+                className={`theme-toggle__button quick-action quick-action--favorites theme-toggle__button--favorites${
                   favoriteStopsPanelOpen ? " is-active" : ""
                 }`}
                 aria-label={
@@ -2257,8 +2342,6 @@ export function TransitDashboard() {
                 />
                 <span className="theme-toggle__utility-label">Favs</span>
               </button>
-            </div>
-          </div>
         </div>
 
       </header>
@@ -2279,34 +2362,46 @@ export function TransitDashboard() {
                 transform: `translate3d(${linePickerOffset.x}px, ${linePickerOffset.y}px, 0)`,
               }}
             >
-              <div className="line-picker__row">
-                <div className="field field--compact">
-                  <label htmlFor="line-picker-select">Línea</label>
-                  <select
-                    id="line-picker-select"
-                    value={selectedLineId}
-                    onChange={(event) => setSelectedLineId(event.target.value)}
-                    disabled={loading || visibleLines.length === 0}
-                  >
-                    {visibleLines.length > 0 ? (
-                      visibleLines.map((line) => (
-                        <option key={line.id} value={line.id}>
-                          {getLineOptionLabel(
-                            line,
-                            favoriteLineIds.includes(line.id),
-                          )}
+              <div className="line-picker__eyebrow">Línea activa</div>
+              <div className="line-picker__row line-picker__row--composite">
+                <div className="line-picker__control">
+                  <span className="line-picker__badge" aria-hidden="true">
+                    {selectedLine?.publicCode ?? "--"}
+                  </span>
+                  <div className="line-picker__select-shell">
+                    <label htmlFor="line-picker-select" className="line-picker__label">
+                      Línea
+                    </label>
+                    <select
+                      id="line-picker-select"
+                      className="line-picker__select"
+                      value={selectedLineId}
+                      onChange={(event) => setSelectedLineId(event.target.value)}
+                      disabled={loading || visibleLines.length === 0}
+                    >
+                      {visibleLines.length > 0 ? (
+                        visibleLines.map((line) => (
+                          <option key={line.id} value={line.id}>
+                            {getLineOptionLabel(
+                              line,
+                              favoriteLineIds.includes(line.id),
+                            )}
+                          </option>
+                        ))
+                      ) : loading ? (
+                        <option value="" disabled>
+                          Cargando lineas...
                         </option>
-                      ))
-                    ) : loading ? (
-                      <option value="" disabled>
-                        Cargando lineas...
-                      </option>
-                    ) : (
-                      <option value="" disabled>
-                        No hay lineas en servicio ahora
-                      </option>
-                    )}
-                  </select>
+                      ) : (
+                        <option value="" disabled>
+                          No hay lineas en servicio ahora
+                        </option>
+                      )}
+                    </select>
+                  </div>
+                  <span className="line-picker__caret" aria-hidden="true">
+                    ▾
+                  </span>
                 </div>
                 <div className="line-picker__row-actions">
                   <button
@@ -2429,7 +2524,7 @@ export function TransitDashboard() {
               >
                 <button
                   type="button"
-                  className="favorite-toggle map-live-controls__collapsed-trigger"
+                  className="favorite-toggle map-live-controls__collapsed-trigger map-live-controls__button"
                   onClick={() => setIsLiveTrackingClusterExpandedDuringFollow(true)}
                   aria-label="Mostrar controles completos de seguimiento en vivo"
                 >
@@ -2447,7 +2542,7 @@ export function TransitDashboard() {
                   <div className="map-live-controls" aria-label="Controles de seguimiento">
                     <button
                       type="button"
-                      className={`favorite-toggle live-tracking-toggle${
+                      className={`favorite-toggle live-tracking-toggle map-live-controls__toggle map-live-controls__button${
                         isLiveTrackingEnabled ? " is-active" : ""
                       }`}
                       onClick={() => {
@@ -2481,7 +2576,7 @@ export function TransitDashboard() {
                     {isFollowingBus ? (
                       <button
                         type="button"
-                        className="favorite-toggle map-live-controls__compact-action"
+                        className="favorite-toggle map-live-controls__compact-action map-live-controls__button"
                         onClick={() => setIsLiveTrackingClusterExpandedDuringFollow(false)}
                       >
                         Compactar
@@ -2520,7 +2615,9 @@ export function TransitDashboard() {
                 <div className="map-context-controls">
                   <button
                     type="button"
-                    className={`legend-toggle${isMobileLegendOpen ? " is-open" : ""}`}
+                    className={`legend-toggle map-context-controls__toggle${
+                      isMobileLegendOpen ? " is-open" : ""
+                    }`}
                     onClick={() => setIsMobileLegendOpen((current) => !current)}
                     aria-expanded={isMobileLegendOpen}
                     aria-controls="route-legend"
@@ -2530,10 +2627,15 @@ export function TransitDashboard() {
                   </button>
                   <div
                     id="route-legend"
-                    className={`route-legend${isMobileLegendOpen ? " is-open" : ""}`}
+                    className={`route-legend map-context-controls__legend${
+                      isMobileLegendOpen ? " is-open" : ""
+                    }`}
                   >
                     {routeSummaries.map((route) => (
-                      <span key={route.renderKey} className="route-pill">
+                      <span
+                        key={route.renderKey}
+                        className="route-pill map-context-controls__pill"
+                      >
                         <span
                           className="route-pill__swatch"
                           style={{ backgroundColor: route.color }}
@@ -2659,9 +2761,11 @@ export function TransitDashboard() {
                               {line.publicCode} {line.displayName}
                             </span>
                             <span className="favorites-panel__item-meta">
-                              {line.isActiveNow === false
-                                ? "Sin servicio"
-                                : "En servicio"}
+                              {line.isActiveNow === true
+                                ? "En servicio"
+                                : line.isActiveNow === false
+                                  ? "Sin servicio"
+                                  : "Estado no disponible"}
                             </span>
                           </button>
                           <button
@@ -2922,10 +3026,21 @@ export function TransitDashboard() {
               onClickCapture={handleDraggablePanelClickCapture}
               style={stopCardDraggableStyle}
             >
-              <div className="stop-card__header">
+              <span className="stop-card__sheet-handle" aria-hidden="true" />
+              <div className="stop-card__header stop-card__header--detail">
                 <div className="stop-card__title-block">
-                  <span className="stop-card__eyebrow">Parada seleccionada</span>
-                  <strong className="stop-card__name">{selectedStop.name}</strong>
+                  <div className="stop-card__title-row">
+                    <span className="stop-card__icon-badge" aria-hidden="true">
+                      <IconBusStop size={18} stroke={2.2} />
+                    </span>
+                    <div className="stop-card__title-copy">
+                      <span className="stop-card__eyebrow">Parada</span>
+                      <strong className="stop-card__name">{selectedStop.name}</strong>
+                    </div>
+                  </div>
+                  <p className="stop-card__subtitle">
+                    Panel en tiempo real de la parada #{selectedStop.id}
+                  </p>
                 </div>
                 <div className="stop-card__actions">
                   <button
@@ -2949,11 +3064,10 @@ export function TransitDashboard() {
                     <span className="favorite-toggle__icon" aria-hidden="true">
                       ★
                     </span>
-                    <span className="favorite-toggle__label">
+                    <span className="favorite-toggle__label stop-card__favorite-label">
                       {isSelectedStopFavorite ? "Favorita" : "Guardar"}
                     </span>
                   </button>
-                  <span className="stop-card__stop-id">#{selectedStop.id}</span>
                   <button
                     type="button"
                     className="stop-card__close"
@@ -2968,6 +3082,13 @@ export function TransitDashboard() {
                   </button>
                 </div>
               </div>
+              <div className="stop-card__meta-row">
+                <span className="stop-card__stop-id">Parada #{selectedStop.id}</span>
+                <span className="stop-card__meta-divider" aria-hidden="true" />
+                <span className="stop-card__meta-route">
+                  {selectedStopLineCodes || "Sin líneas activas visibles"}
+                </span>
+              </div>
               {stopError ? (
                 <div className="stop-card__message stop-card__message--error">
                   <strong>No hemos podido actualizar esta parada</strong>
@@ -2976,26 +3097,18 @@ export function TransitDashboard() {
               ) : null}
               {stopPanel ? (
                 <>
-                  <div className="stop-card__section stop-card__section--meta">
-                    <span className="stop-card__section-label">Líneas activas</span>
-                    <p className="meta stop-card__meta-text">
-                      {selectedStopLineCodes || "Sin informacion disponible"}
-                    </p>
-                  </div>
                   {stopPanel.arrivals.length > 0 ? (
                     <div className="stop-card__section">
                       <div className="stop-card__section-head">
                         <span className="stop-card__section-label">
                           Proximos tiempos
                         </span>
-                        <span className="stop-card__section-caption">
-                          Hasta 4 llegadas visibles
-                        </span>
                       </div>
-                      <ul className="arrival-inline-list">
+                      <ul className="arrival-inline-list arrival-inline-list--cards">
                       {stopPanel.arrivals.slice(0, 4).map((arrival, index) => (
                         <li
                           key={`${arrival.lineId}-${arrival.destination}-${arrival.vehicleId ?? "na"}-${arrival.etaSeconds}-${index}`}
+                          className={index === 0 ? "arrival-inline-list__item--primary" : ""}
                         >
                           <button
                             type="button"
@@ -3004,14 +3117,40 @@ export function TransitDashboard() {
                             }`}
                             onClick={() => activateLineFromStop(arrival.lineId)}
                           >
-                            <span>
-                              Línea {arrival.lineId} · {arrival.destination}
+                            <span className="arrival-inline-head">
+                              <span className="arrival-inline-line-badge">
+                                {arrival.lineId}
+                              </span>
+                              <span className="arrival-inline-destination">
+                                → {arrival.destination}
+                              </span>
                             </span>
-                            <strong>{formatEta(arrival.etaSeconds)}</strong>
+                            <span className="arrival-inline-main">
+                              <span className="arrival-inline-line">
+                                Línea {arrival.lineId}
+                              </span>
+                              {arrival.vehicleId ? (
+                                <span className="arrival-inline-vehicle">
+                                  Vehículo {arrival.vehicleId}
+                                </span>
+                              ) : null}
+                            </span>
+                            <span className="arrival-inline-time-wrap">
+                              {index === 0 ? (
+                                <span className="arrival-inline-soon">Más próxima</span>
+                              ) : null}
+                              <strong className="arrival-inline-time">
+                                {formatEta(arrival.etaSeconds)}
+                              </strong>
+                            </span>
                           </button>
                         </li>
                       ))}
                       </ul>
+                      <div className="stop-card__cta" aria-hidden="true">
+                        <span>Ver todas las llegadas</span>
+                        <span className="stop-card__cta-arrow">›</span>
+                      </div>
                     </div>
                   ) : (
                     <div className="stop-card__message stop-card__message--empty">
@@ -3038,7 +3177,7 @@ export function TransitDashboard() {
           ) : isDefaultInfoPanelMinimized ? (
             <button
               type="button"
-              className="info-panel-toggle"
+              className="info-panel-toggle map-control-button map-control-button--info"
               onClick={() => setIsDefaultInfoPanelMinimized(false)}
               aria-label="Mostrar panel informativo del mapa"
               title="Mostrar informacion"

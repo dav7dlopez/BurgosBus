@@ -12,6 +12,9 @@ export async function GET(
     const data = await getLineShape(id);
     return NextResponse.json(data);
   } catch (error) {
-    return handleApiError(error);
+    return handleApiError(error, {
+      publicMessage: "No se pudo cargar el recorrido de la línea.",
+      context: "line-shape",
+    });
   }
 }

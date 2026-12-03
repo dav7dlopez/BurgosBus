@@ -121,14 +121,17 @@ function createStopIcon(
 
   return divIcon({
     className: "",
-    iconSize: [30, 30],
-    iconAnchor: [15, 15],
+    iconSize: [28, 28],
+    iconAnchor: [14, 14],
     popupAnchor: [0, -16],
     html: `
       <span class="bus-stop-icon${isSelected ? " is-selected" : ""}${
         isNearby ? " is-nearby" : ""
       }" style="--stop-fill:${gradient}; --stop-accent:${colors[0] ?? "#0f766e"};">
-        <span class="bus-stop-icon__inner"></span>
+        <span class="bus-stop-icon__halo" aria-hidden="true"></span>
+        <span class="bus-stop-icon__inner">
+          <span class="bus-stop-icon__core" aria-hidden="true"></span>
+        </span>
       </span>
     `,
   });
@@ -148,20 +151,21 @@ function createBusIcon(
   );
   const directionIcon = `
     <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false">
-      <path d="M2 6h5.1" />
-      <path d="M5.6 3.5 9 6l-3.4 2.5" />
+      <path d="M2.2 6h5.2" />
+      <path d="m5.8 3.4 3.1 2.6-3.1 2.6" />
     </svg>
   `;
 
   return divIcon({
     className: "",
-    iconSize: [50, 32],
-    iconAnchor: [25, 16],
+    iconSize: [58, 38],
+    iconAnchor: [29, 19],
     popupAnchor: [0, -16],
     html: `
       <span class="bus-vehicle-icon${liveTrackingEnabled ? " is-live" : ""}${
         isFollowed ? " is-followed" : ""
       }" style="--route-color:${color}; --direction-rotation:${directionRotation}deg;">
+        <span class="bus-vehicle-icon__glow" aria-hidden="true"></span>
         <span class="bus-vehicle-icon__shell">
           <span class="bus-vehicle-icon__bus">${busIcon}</span>
           <span class="bus-vehicle-icon__direction">${directionIcon}</span>

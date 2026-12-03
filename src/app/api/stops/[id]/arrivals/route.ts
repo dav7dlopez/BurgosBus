@@ -12,6 +12,9 @@ export async function GET(
     const data = await getStopArrivals(id);
     return NextResponse.json(data);
   } catch (error) {
-    return handleApiError(error);
+    return handleApiError(error, {
+      publicMessage: "No se pudieron cargar las llegadas de la parada.",
+      context: "stop-arrivals",
+    });
   }
 }

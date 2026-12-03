@@ -110,12 +110,20 @@ Definidos actualmente en `package.json`:
 - `npm run build`: genera la build de produccion.
 - `npm run start`: arranca la aplicacion en modo produccion sobre la build generada.
 - `npm run lint`: ejecuta ESLint.
+- `npm run test`: ejecuta tests unitarios/integracion (Vitest).
+- `npm run test:watch`: ejecuta tests en modo watch.
+- `npm run test:coverage`: genera cobertura de tests con Vitest.
+- `npm run test:e2e`: ejecuta tests E2E con Playwright.
+- `npm run test:e2e:ui`: ejecuta Playwright con UI interactiva.
 
 ### Validacion Actual
 
-Hoy el proyecto no expone scripts de test automatizado en `package.json`.
+El proyecto incluye ahora validacion automatizada en tres capas:
 
-`TODO`: incorporar una estrategia minima de validacion automatizada para profesionalizar el proyecto.
+- lint (`npm run lint`);
+- build (`npm run build`);
+- tests de rutas y utilidades (`npm run test`);
+- smoke E2E de dashboard (`npm run test:e2e`).
 
 ## G. API Interna / Rutas Principales
 
@@ -215,7 +223,7 @@ Por tanto:
 - Dependencia fuerte de servicios externos municipales.
 - Obtencion de lineas basada en parseo HTML, lo que puede ser fragil ante cambios del upstream.
 - Cache en memoria local al proceso; no hay evidencia de cache distribuida.
-- No hay tests automatizados en el repositorio.
+- Los tests E2E actuales son smoke tests y no cubren todos los flujos funcionales avanzados del mapa.
 - No hay observabilidad ni logging estructurado documentado.
 - No hay documentacion de despliegue.
 - No hay version minima de Node documentada.
